@@ -1,0 +1,80 @@
+/*
+ * Tailwind v4, preflight intentionally omitted — Vuetify ships its own reset
+ * and the two clash. Utilities are used on our custom elements (tree canvas,
+ * cards); Vuetify components are styled via theme + defaults.
+ */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@theme {
+  --color-parchment: #eff1ea;
+  --color-card: #fdfcf8;
+  --color-ink: #1f2a21;
+  --color-ink-soft: #5c6a5c;
+  --color-pine: #33604a;
+  --color-pine-deep: #254a38;
+  --color-brass: #a5763b;
+  --color-brass-deep: #845d2c;
+  --color-sage: #a9bca4;
+  --color-sage-soft: #dde3d5;
+  --color-sage-deep: #8a9a82;
+  --color-bark: #7a6a4f;
+
+  --font-display: 'Young Serif', Georgia, 'Times New Roman', serif;
+  --font-body: 'Public Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Spline Sans Mono', ui-monospace, 'Cascadia Mono', monospace;
+}
+
+html,
+body {
+  font-family: var(--font-body);
+  color: var(--color-ink);
+  background: var(--color-parchment);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Ledger eyebrow — small mono caps used for record labels across the app */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brass);
+  outline-offset: 2px;
+}
+
+/* Card enter animation (new person added) */
+@keyframes ft-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.ft-card-enter {
+  animation: ft-card-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-card-enter {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
