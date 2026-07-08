@@ -4,10 +4,17 @@ import type { Person, Union } from '../types'
  * Pure layout engine: turns the in-memory graph of people + unions into
  * placed cards and SVG connector paths. No Vue imports — unit-testable.
  *
- * Model: every person is placed exactly once. A person is placed either as
- * the root of a subtree (no parents recorded) or beneath their parent union.
- * Partners without parents of their own are pulled into the same row as
- * their spouse ("attachments"), including chains (A—B, B—C).
+ * Model: every person is placed once as a real card — either the root of a
+ * subtree (no parents recorded) or beneath their parent union. Partners
+ * without parents of their own are pulled into the same row as their spouse
+ * ("attachments"), including chains (A—B, B—C).
+ *
+ * When both partners in a couple descend from their own recorded parents
+ * ("cross-link"), only one — the host, whose parent union was recorded first
+ * — keeps the couple's bar, ring, and children in their subtree. The other
+ * partner is mirrored beside the host as a display-only "ghost" card so the
+ * partnership still reads as one; the ghost's real card stays under its own
+ * parents.
  *
  * Connectors are drawn as living limbs: parent→child lines are S-curves
  * that fan out from the union ring, and their stroke width tapers with
@@ -30,6 +37,14 @@ export interface PlacedPerson {
   x: number
   y: number
   generation: number
+  /**
+   * A ghost is a mirror of a person already placed under their own parents,
+   * drawn beside a spouse so a cross-linked couple still reads as a couple.
+   * Their real card lives elsewhere; ghosts are display-only.
+   */
+  ghost: boolean
+  /** unique per card — a person may appear once as real and again as ghost(s) */
+  key: string
 }
 
 export interface UnionRing {
@@ -60,10 +75,12 @@ export interface TreeLayout {
 }
 
 interface Row {
-  /** person ids left → right */
+  /** person ids left → right (may include ghosts — see `ghosts`) */
   slots: string[]
   /** unions rendered inside this row (both partners present, or single-parent) */
   unions: Union[]
+  /** slot pids that are ghosts → the cross-link union they stand in for */
+  ghosts: Map<string, string>
 }
 
 interface Measure {
@@ -128,6 +145,24 @@ export function layoutTree(
     unionList.filter((u) => u.partnerIds.includes(pid))
   const hasParents = (pid: string) => parentUnion.has(pid)
 
+  // Insertion order stands in for "recorded first": the earlier a person's
+  // parent union appears, the earlier they were anchored to the chart.
+  const unionOrder = new Map(unionList.map((u, i) => [u.id, i]))
+  /**
+   * For a cross-link (both partners descend from their own parents), the host
+   * that keeps the couple in their subtree — the partner anchored first. Null
+   * when fewer than two partners are anchored (not a cross-link).
+   */
+  function crossHost(u: Union): string | null {
+    const anchored = u.partnerIds.filter((p) => people[p] && hasParents(p))
+    if (anchored.length < 2) return null
+    return anchored.reduce((best, p) =>
+      unionOrder.get(parentUnion.get(p)!.id)! < unionOrder.get(parentUnion.get(best)!.id)!
+        ? p
+        : best,
+    )
+  }
+
   /**
    * Build the spouse row starting at an anchored person: the anchor plus
    * partners (and partners-of-partners) who have no parents of their own.
@@ -139,8 +174,15 @@ export function layoutTree(
     const slots = [anchor]
     const inRow = new Set([anchor])
     const rowUnions: Union[] = []
+    const ghosts = new Map<string, string>()
     const seenUnion = new Set<string>()
     const queue = [anchor]
+    // inserts `who` beside `beside`, on the outward-facing side
+    const insertBeside = (who: string, beside: string) => {
+      const i = slots.indexOf(beside)
+      slots.splice(i < slots.length / 2 ? i : i + 1, 0, who)
+      inRow.add(who)
+    }
     while (queue.length) {
       const pid = queue.shift()!
       for (const u of unionsOf(pid)) {
@@ -155,15 +197,24 @@ export function layoutTree(
           rowUnions.push(u)
           continue
         }
-        if (other !== anchor && hasParents(other)) {
-          // Partner is anchored under their own parents (the UI prevents
-          // creating this state; render their shared children under `pid`).
-          rowUnions.push(u)
+        if (hasParents(other)) {
+          // `other` descends from their own parents.
+          const host = crossHost(u)
+          if (host === null) {
+            // Only `other` is anchored (a parentless partner between two
+            // anchored spouses): keep the shared children under `pid`.
+            rowUnions.push(u)
+          } else if (host === pid) {
+            // This row hosts the cross-link: mirror `other` as a ghost beside
+            // the host so the couple reads as a couple, with children below.
+            insertBeside(other, pid)
+            ghosts.set(other, u.id)
+            rowUnions.push(u)
+          }
+          // host === other → the couple is drawn on the host's row; skip here.
           continue
         }
-        const i = slots.indexOf(pid)
-        slots.splice(i < slots.length / 2 ? i : i + 1, 0, other)
-        inRow.add(other)
+        insertBeside(other, pid)
         queue.push(other)
         rowUnions.push(u)
       }
@@ -176,7 +227,7 @@ export function layoutTree(
       return present.reduce((a, b) => a + b, 0) / Math.max(present.length, 1)
     }
     rowUnions.sort((a, b) => mid(a) - mid(b))
-    return { slots, unions: rowUnions }
+    return { slots, unions: rowUnions, ghosts }
   }
 
   const measures = new Map<string, Measure>()
@@ -234,9 +285,22 @@ export function layoutTree(
     m.row.slots.forEach((slotPid, i) => {
       const sx = rowX + i * (CARD_W + SPOUSE_GAP)
       slotCenter.set(slotPid, sx + CARD_W / 2)
-      cards.push({ person: people[slotPid], x: sx, y, generation: gen })
-      generations.set(slotPid, gen)
-      placed.add(slotPid)
+      const ghostUnion = m.row.ghosts.get(slotPid)
+      const isGhost = ghostUnion !== undefined
+      cards.push({
+        person: people[slotPid],
+        x: sx,
+        y,
+        generation: gen,
+        ghost: isGhost,
+        key: isGhost ? `ghost:${ghostUnion}:${slotPid}` : slotPid,
+      })
+      // a ghost only mirrors a card placed elsewhere: it must not claim the
+      // person's real generation or mark them placed
+      if (!isGhost) {
+        generations.set(slotPid, gen)
+        placed.add(slotPid)
+      }
     })
     const top = { x: slotCenter.get(pid) ?? x + m.width / 2, y }
     placedTop.set(pid, top)

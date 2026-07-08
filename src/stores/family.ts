@@ -104,15 +104,15 @@ export const useFamilyStore = defineStore('family', () => {
   }
 
   /**
-   * Parents can be added while the person has at most one recorded parent.
-   * With none, no partner of theirs may already be anchored under parents —
-   * one family line per couple keeps every person placed exactly once on
-   * the chart. With one, the open slot in the parent union can be filled.
+   * Parents can be added while the person has at most one recorded parent:
+   * with one, the open slot in the parent union is filled; with none, a fresh
+   * parent union is created. A partner who already descends from their own
+   * parents is fine — the layout mirrors one of the couple as a ghost card so
+   * both can be anchored while the chart still places everyone once.
    */
   const canAddParents = (pid: string): boolean => {
     const u = parentUnionOf(pid)
-    if (u) return u.partnerIds.length < 2
-    return partnersOf(pid).every((partner) => !parentUnionOf(partner.id))
+    return u ? u.partnerIds.length < 2 : true
   }
 
   function makePerson(draft: PersonDraft): Person {

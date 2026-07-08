@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { mdiPlus, mdiRing, mdiHumanMaleChild, mdiAccountSupervisorOutline } from '@mdi/js'
+import {
+  mdiPlus,
+  mdiRing,
+  mdiHumanMaleChild,
+  mdiAccountSupervisorOutline,
+  mdiArrowTopRight,
+} from '@mdi/js'
 import type { PlacedPerson } from '../lib/treeLayout'
 import { CARD_H, CARD_W, toRoman } from '../lib/treeLayout'
 import { useFamilyStore } from '../stores/family'
@@ -12,6 +18,8 @@ const family = useFamilyStore()
 const ui = useUiStore()
 
 const person = computed(() => props.placed.person)
+/** a mirror of a card placed under this person's own parents elsewhere */
+const isGhost = computed(() => props.placed.ghost)
 const isSelected = computed(() => family.selectedId === person.value.id)
 const initials = computed(() =>
   `${person.value.firstName[0] ?? ''}${person.value.lastName[0] ?? ''}`.toUpperCase(),
@@ -32,14 +40,16 @@ const parentsLabel = computed(() =>
 )
 
 function select() {
-  family.selectPerson(person.value.id)
+  // a ghost is only a reference; jump to and select the person's real card
+  if (isGhost.value) family.focusPerson(person.value.id)
+  else family.selectPerson(person.value.id)
 }
 </script>
 
 <template>
   <div
     class="ft-card ft-card-enter"
-    :class="{ 'ft-card--selected': isSelected }"
+    :class="{ 'ft-card--selected': isSelected, 'ft-card--ghost': isGhost }"
     :style="{
       left: `${placed.x}px`,
       top: `${placed.y}px`,
@@ -48,11 +58,25 @@ function select() {
     }"
     role="button"
     tabindex="0"
-    :aria-label="`${fullName}, ${dates}, ${genLabel}`"
+    :aria-label="
+      isGhost
+        ? `${fullName}, ${dates} — shown here beside their partner; opens their main card`
+        : `${fullName}, ${dates}, ${genLabel}`
+    "
     @click.stop="select"
     @keydown.enter.prevent="select"
     @keydown.space.prevent="select"
   >
+    <div
+      v-if="isGhost"
+      class="ft-card__ghost-tag"
+      title="Also shown under their own parents — opens their main card"
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24" width="12" height="12">
+        <path :d="mdiArrowTopRight" fill="currentColor" />
+      </svg>
+    </div>
     <div class="ft-card__avatar font-display" aria-hidden="true">{{ initials }}</div>
     <div class="min-w-0 flex-1">
       <div class="eyebrow ft-card__gen">{{ genLabel }}</div>
@@ -60,7 +84,7 @@ function select() {
       <div class="ft-card__dates font-mono">{{ dates }}</div>
     </div>
 
-    <v-menu location="bottom center">
+    <v-menu v-if="!isGhost" location="bottom center">
       <template #activator="{ props: menuProps }">
         <button
           v-bind="menuProps"
@@ -122,6 +146,43 @@ function select() {
   box-shadow:
     0 0 0 1px var(--color-pine),
     0 6px 18px rgba(51, 96, 74, 0.18);
+}
+
+/* a ghost: a faint, dashed echo of a card that lives elsewhere */
+.ft-card--ghost {
+  background: transparent;
+  border-style: dashed;
+  border-color: #c8c2af;
+  box-shadow: none;
+  opacity: 0.72;
+}
+.ft-card--ghost:hover {
+  opacity: 1;
+  border-color: var(--color-sage);
+}
+.ft-card--ghost .ft-card__avatar {
+  background: transparent;
+  border-style: dashed;
+  border-color: #c8c2af;
+  color: var(--color-ink-soft);
+}
+.ft-card--ghost.ft-card--selected {
+  border-style: dashed;
+  opacity: 1;
+}
+
+.ft-card__ghost-tag {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  display: grid;
+  place-items: center;
+  color: var(--color-ink-soft);
+  background: var(--color-card);
+  border: 1px dashed #c8c2af;
 }
 
 .ft-card__avatar {

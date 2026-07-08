@@ -153,7 +153,8 @@ watch(
     // wait for the profile drawer to finish resizing the viewport
     setTimeout(() => {
       const el = viewport.value
-      const card = layout.value.cards.find((c) => c.person.id === id)
+      // pan to the person's real card, never a ghost mirror of them
+      const card = layout.value.cards.find((c) => c.person.id === id && !c.ghost)
       if (!el || !card) return
       smooth.value = true
       const s = Math.min(Math.max(scale.value, 0.9), MAX_SCALE)
@@ -232,7 +233,7 @@ const zoomPercent = computed(() => `${Math.round(scale.value * 100)}%`)
         </g>
       </svg>
 
-      <PersonCard v-for="c in layout.cards" :key="c.person.id" :placed="c" />
+      <PersonCard v-for="c in layout.cards" :key="c.key" :placed="c" />
     </div>
 
     <!-- zoom controls -->
